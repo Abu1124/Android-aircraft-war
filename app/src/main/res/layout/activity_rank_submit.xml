@@ -1,0 +1,17 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:background="#F5F7FA" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/save_score" android:textSize="28sp" android:textStyle="bold" android:textColor="#14364E" android:layout_marginBottom="20dp" />
+        <TextView android:id="@+id/entry_backend" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#744500" android:background="#FFF1CC" android:padding="12dp" />
+        <TextView android:id="@+id/entry_difficulty" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="20dp" android:paddingBottom="12dp" android:textSize="18sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/name_header" android:labelFor="@id/entry_name" />
+        <EditText android:id="@+id/entry_name" android:layout_width="match_parent" android:layout_height="56dp" android:hint="@string/name_hint" android:inputType="textPersonName" android:singleLine="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/score_header" android:labelFor="@id/entry_score" />
+        <EditText android:id="@+id/entry_score" android:layout_width="match_parent" android:layout_height="56dp" android:hint="@string/score_hint" android:inputType="number" android:maxLength="10" android:singleLine="true" />
+        <CheckBox android:id="@+id/entry_cloud" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/cloud_upload_toggle" />
+        <TextView android:id="@+id/entry_cloud_hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#526174" android:textSize="13sp" />
+        <TextView android:id="@+id/entry_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="16dp" android:paddingBottom="16dp" android:textColor="#AF2920" />
+        <Button android:id="@+id/entry_save" android:layout_width="match_parent" android:layout_height="56dp" android:text="@string/save_and_view" android:textColor="#FFFFFF" android:backgroundTint="#2865AB" />
+        <Button android:id="@+id/entry_back" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="12dp" android:text="@string/back" />
+    </LinearLayout>
+</ScrollView>

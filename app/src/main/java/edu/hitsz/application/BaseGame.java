@@ -26,11 +26,14 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
     public interface Events {
         void onAudioEvent(int event);
         void onGameOver(int score);
+        /** 分数变化时回调，联机对战用它同步实时比分。 */
+        void onScoreChanged(int score);
     }
     private Events events;
     public void setEvents(Events events) { this.events = events; }
     public void requestRestart() { restart.set(true); }
     private void audioEvent(int event) { if (events != null) events.onAudioEvent(event); }
+    private void scoreEvent() { if (events != null) events.onScoreChanged(score); }
     protected Bitmap backgroundImage() { return ImageManager.BACKGROUND_IMAGE; }
     private static final String TAG = "AircraftWar";
     private static final long STEP_NS = 40_000_000L;
@@ -45,8 +48,10 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
     private final List<BaseBullet> heroBullets = new LinkedList<>(), enemyBullets = new LinkedList<>();
     private final List<AbstractItem> items = new LinkedList<>();
     private final int enemyMaxNumber = 5;
+    /** 生成 Boss 所需的分数门槛。 */
+    protected static final int BOSS_SCORE_THRESHOLD = 500;
     protected double mobSpawnCycle=30, eliteSpawnCycle=120, elitePlusSpawnCycle=400,
-            eliteProSpawnCycle=1000, bossSpawnCycle=3000, shootCycle=10;
+            eliteProSpawnCycle=1000, bossSpawnCycle=1000, shootCycle=10;
     private int mobSpawnCounter, eliteSpawnCounter, elitePlusSpawnCounter, eliteProSpawnCounter,
             bossSpawnCounter, boss_count, shootCounter, backGroundTop;
     private volatile int score;
@@ -89,6 +94,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         score=0; gameOverFlag=false; elapsedTicks=powerUntil=0;
         mobSpawnCounter=eliteSpawnCounter=elitePlusSpawnCounter=eliteProSpawnCounter=bossSpawnCounter=boss_count=shootCounter=backGroundTop=0;
         touch.set(null); Log.d(TAG,"session reset");
+        scoreEvent();
         audioEvent(GameAudio.NORMAL);
     }
     @Override public void run() {
@@ -200,10 +206,10 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         if (!enableBoss()) return;   // ⭐ level1直接禁止
 
         bossSpawnCounter++;
-        if (bossSpawnCounter >= bossSpawnCycle && score >= 1000) {
-            bossSpawnCounter = 0;
-
+        if (bossSpawnCounter >= bossSpawnCycle && score >= BOSS_SCORE_THRESHOLD) {
             if (enemyAircrafts.size() < enemyMaxNumber && boss_count == 0) {
+                // 只有真正生成时才清零，否则场上满员会让计数器白跑一整个周期
+                bossSpawnCounter = 0;
                 boss_count = 1;
                 audioEvent(GameAudio.BOSS);
 
@@ -385,6 +391,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
                         }
                         // TODO 获得分数，產生道具補給
                         score += 10;
+                        scoreEvent();
 
                         // 道具在屏幕上方随机生成
 
