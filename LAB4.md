@@ -1,4 +1,4 @@
-# 实验四：我方完成情况与同伴交接
+# 实验四：排行榜与 SQLite 持久化
 
 日期：2026-12-01；基于实验三ad14390。详细接口以 [docs/LAB4_INTERFACE.md](docs/LAB4_INTERFACE.md) 为准。
 
@@ -14,14 +14,22 @@
 - 无默认虚假成绩的MemoryRankDao用于独立联调，支持本进程内新增、查询、筛选、排序、精确删除与提交去重。
 - 可复用的RankDaoContract及实验四页面集成检查，保留实验二/三回归检查。
 
-## 同伴尚需实现
+## 同伴接入及 PR 审查结果（2026-12-01）
+
+PR #1 新增 RankDbHelper、SqliteRankDao，并将工厂默认实现切为 SQLite。数据库 rank.db 版本1，提交标识唯一，查询按难度筛选并按分数、时间、ID降序；使用事务完成去重与新增，Cursor 自动关闭。
+
+FileRankDao 未实现；最终交付使用 SQLite。原交接文档中的文件实现为早期分工建议，以下列表保留作历史交接记录，不代表当前仍使用内存后端。
+
+审查修正：页面集成测试使用 rank_ui_test.db，契约测试使用 rank_contract_test.db，均不删除正式 rank.db；SqliteRankDao 实现 AutoCloseable，测试关闭连接后再重开验证持久化。页面、Adapter、Repository 继续依赖原 RankDao 接口。
+
+## 原交接任务（历史）
 
 - FileRankDao：应用私有目录文件读写、排序、删除、原子更新、重启保留。
 - RankDbHelper与SqliteRankDao：SQLite建表及相同接口的读写、提交去重、Cursor/事务管理。
 - RankDaoFactory切换、后端说明与文件/数据库隔离测试。
 - 真正的跨进程持久化验收，以及双方联合检查。
 
-当前页面明确显示“内存联调模式，仅当前进程有效”。不能将本次我方交付描述为整个实验四、尤其SQLite部分已完成。接口设计与第一名高亮、文件→SQLite替换思路对照已阅读的17页《实验4.pdf》。
+最终页面显示“存储方式：SQLite”。早期交接版本使用内存联调；当前默认实现已替换为 SQLite。
 
 ## 本地验证
 
@@ -35,4 +43,14 @@
 
 ## 提交与交接
 
-本次尚未commit或push。拟提交名称：`lab4: add ranking UI and storage handoff contracts`。按用户规则等待明确授权。仅发接口文档不包含Java共享类；同伴也需拿到本次源码后再实现存储。
+同伴已通过 PR #1 提交完整界面、共享接口、SQLite 和网络功能；本次审查在 PR 分支修复生命周期与测试隔离问题，通过验证后合并。原始接口文档保留作为双方协作契约。
+
+## 合并前最终验证
+
+- Windows Rabbit / JBR25，API37模拟器：assembleDebug、assembleDebugAndroidTest、lintDebug 均通过；Lint 0错误、54警告，未关闭检查或新增baseline。
+- 默认 Lab5Instrumentation：127项PASS，0FAIL；保留游戏/音频和SQLite契约回归，增加HTTP、登录与中文昵称、云榜筛选、上传失败保留本地记录、WebSocket重连/过期回调、断线退出、后台结算恢复与页面销毁检查。
+- 网络测试连接设备内独立MockWebServer，实际执行HTTP与WS握手/消息；它验证客户端行为，不替代与同伴真实Spring Boot服务的现场双端联调。
+- 独立手动检查：通过正式页面新增4321分记录，强制停止，运行完整127项检查，再次强制停止后打开，正式成绩仍在；测试前后rank.db的SHA-256相同。随后从页面删除该测试记录，重新打开确认不再出现。
+- 已知边界：FileRankDao未实现，默认SQLite；登录/HTTP沿用课程的无令牌与明文约定；对战结算不自动上传云榜，邀请无超时，真实服务重启会丢失内存对局。
+
+本地证据保存在原工程 evidence/review/pr1-*，由.gitignore排除；不将设备成绩库、构建产物或个人配置加入提交。

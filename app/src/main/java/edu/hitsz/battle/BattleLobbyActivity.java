@@ -72,12 +72,26 @@ public final class BattleLobbyActivity extends Activity implements BattleClient.
     }
 
     @Override protected void onDestroy() {
+        BattleClient.get().clearListener(this);
         if (inviteDialog != null) {
             inviteDialog.dismiss();
             inviteDialog = null;
         }
         super.onDestroy();
     }
+
+    @Override protected void onPause() {
+        BattleClient.get().clearListener(this);
+        if (inviteDialog != null) inviteDialog.dismiss();
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        if (!startingBattle) BattleClient.get().disconnect();
+        super.onStop();
+    }
+
+    @Override public void onBackPressed() { leaveLobby(); }
 
     private void showLoginPrompt() {
         loginButton.setVisibility(View.VISIBLE);
@@ -129,7 +143,7 @@ public final class BattleLobbyActivity extends Activity implements BattleClient.
                     BattleClient.get().reject(battleId);
                 })
                 .create();
-        inviteDialog.setOnDismissListener(dialog -> inviteDialog = null);
+        inviteDialog.setOnDismissListener(dialog -> { if (inviteDialog == dialog) inviteDialog = null; });
         inviteDialog.show();
     }
 
@@ -160,6 +174,7 @@ public final class BattleLobbyActivity extends Activity implements BattleClient.
     }
 
     @Override public void onClosed(String reason) {
+        if (inviteDialog != null) inviteDialog.dismiss();
         status.setText(getString(R.string.battle_closed, reason == null ? "" : reason));
     }
 }

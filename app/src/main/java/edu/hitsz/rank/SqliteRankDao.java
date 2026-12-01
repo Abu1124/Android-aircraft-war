@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** SQLite-backed leaderboard: same contract as MemoryRankDao, records outlive the process. */
-public final class SqliteRankDao implements RankDao {
+public final class SqliteRankDao implements RankDao, AutoCloseable {
     private static final String[] COLUMNS =
             {"_id", "name", "score", "time", "difficulty", "submission_id"};
 
@@ -29,6 +29,8 @@ public final class SqliteRankDao implements RankDao {
     private SqliteRankDao(RankDbHelper helper) {
         this.helper = helper;
     }
+
+    @Override public synchronized void close() { helper.close(); }
 
     @Override public synchronized long insert(RankRecord record) {
         Objects.requireNonNull(record, "record");

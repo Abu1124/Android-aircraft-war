@@ -20,8 +20,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import android.graphics.Bitmap;
 
-public final class Lab4Instrumentation extends Lab3Instrumentation {
+public class Lab4Instrumentation extends Lab3Instrumentation {
     private static final String CONTRACT_DB = "rank_contract_test.db";
+    private static final String UI_DB = "rank_ui_test.db";
     private interface Condition { boolean test(); }
     private void await(Condition test, String label) {
         boolean[] ready = {false}; long end = SystemClock.uptimeMillis() + 6000;
@@ -44,14 +45,22 @@ public final class Lab4Instrumentation extends Lab3Instrumentation {
     }
     @Override protected void runAdditionalChecks() throws Exception {
         super.runAdditionalChecks();
-        // 生产库现在是持久的，页面场景仍要求从空榜开始，先清掉上次测试留下的数据。
-        getTargetContext().deleteDatabase(RankDbHelper.DATABASE_NAME);
+        // Redirect UI storage to an isolated database; never delete the player's rank.db.
+        getTargetContext().deleteDatabase(UI_DB);
+        Field factory = RankDaoFactory.class.getDeclaredField("instance");
+        factory.setAccessible(true);
+        factory.set(null, new SqliteRankDao(getTargetContext(), UI_DB));
         RankDaoContract.verify(new MemoryRankDao(), this::check);
         getTargetContext().deleteDatabase(CONTRACT_DB);
-        RankDaoContract.verify(new SqliteRankDao(getTargetContext(), CONTRACT_DB), this::check);
-        int stored = new SqliteRankDao(getTargetContext(), CONTRACT_DB).listByDifficulty(0).size();
-        check(stored > 0 && new SqliteRankDao(getTargetContext(), CONTRACT_DB)
-                .listByDifficulty(0).size() == stored, "SQLite records survive reopening the database");
+        int stored;
+        try (SqliteRankDao contract = new SqliteRankDao(getTargetContext(), CONTRACT_DB)) {
+            RankDaoContract.verify(contract, this::check);
+            stored = contract.listByDifficulty(0).size();
+        }
+        try (SqliteRankDao reopened = new SqliteRankDao(getTargetContext(), CONTRACT_DB)) {
+            check(stored > 0 && reopened.listByDifficulty(0).size() == stored,
+                    "SQLite records survive closing and reopening the database");
+        }
         getTargetContext().deleteDatabase(CONTRACT_DB);
         boolean invalid = false;
         try { new RankRecord(0, "  ", 0, 1, 0, "invalid"); } catch (IllegalArgumentException expected) { invalid = true; }

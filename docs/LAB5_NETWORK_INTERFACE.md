@@ -2,7 +2,7 @@
 
 版本：1.0；日期：2026-12-01；适用工程：AircraftWar2026（Java，minSdk 30）。
 后端实现方：张昊昊；Android 工程交接方：吴振邦。
-本文描述本次新增的**账号登录**与**云端排行榜**两个网络功能，重点说明改了哪些文件、接口怎么约定、你接手时要注意什么。
+本文描述账号登录、云端排行榜、WebSocket 联机对战及 SQLite 接入。HTTP 使用系统 API；WebSocket 使用 OkHttp 4.12；androidTest 使用 MockWebServer 4.12，不打入正式 App。
 
 ## 0. 同伴先看这里
 
@@ -11,12 +11,13 @@
 - 账号注册 / 登录页面，登录态保存在本地；
 - 云端排行榜页面，按难度查询服务端榜单；
 - 提交成绩时可选「同时上传到云端」，本地保存成功后自动调用后端。
+- 联机大厅邀请、实时比分及结算（第10节）；本地排行榜默认使用 SQLite（第9节）。
 
-本次**没有**改动的东西：
+继续复用的接口和页面：
 
-- `RankActivity`、`RankAdapter`、`RankRepository`、`RankDao` 系列、`RankSubmitActivity` 的保存逻辑；
-- `GameActivity` 的游戏结束弹窗、`BaseGame` 及全部游戏/音频/碰撞代码；
-- 项目依赖：`app/build.gradle.kts` 未新增任何第三方库。
+- RankActivity、RankAdapter、RankRepository 和 RankDao 契约保持不变；工厂切换到 SqliteRankDao。
+- RankSubmitActivity 保留本地优先保存，再可选上传云端。
+- GameActivity、BaseGame 增加对战比分及结算协调，音乐封装和碰撞算法继续复用。
 
 也就是说，实验四的页面和实验二/三的游戏逻辑仍然可以独立运行，断网也不受影响。
 
@@ -59,7 +60,7 @@ Java 源码前缀均为 `app/src/main/java/edu/hitsz/`。
 
 ### 1.3 明确未动的文件
 
-`rank/RankActivity.java`、`rank/RankAdapter.java`、`rank/RankRepository.java`、`rank/RankDao*.java`、`rank/MemoryRankDao.java`、`application/GameActivity.java`、`application/BaseGame.java`、`music/*`、`aircraft/*`、`bullet/*`、`items/*`、`shooting/*`、`observer/*`。
+`rank/RankActivity.java`、`rank/RankAdapter.java`、`rank/RankRepository.java`、`rank/RankDao.java`、`rank/MemoryRankDao.java`、`music/*`、`aircraft/*`、`bullet/*`、`items/*`、`shooting/*`、`observer/*`。
 
 ## 2. 网络层设计
 
@@ -87,9 +88,9 @@ Java 源码前缀均为 `app/src/main/java/edu/hitsz/`。
 | 连不上、超时 | -1 | 「连接服务器失败，请检查地址、网络与防火墙」 |
 | 返回的不是合法 JSON | -2 | 「服务器返回格式不正确」 |
 
-### 2.3 为什么不用 OkHttp
+### 2.3 HTTP 与 WebSocket 的分工
 
-课程课件把 OkHttp 列为可选方案。这里用 `HttpURLConnection` + `org.json`，两者都是系统自带，不需要在 `app/build.gradle.kts` 加依赖，离线构建也不受影响。要换成 OkHttp，只需改 `ApiClient.execute()` 一个方法，页面代码不用动。
+HTTP 使用系统 HttpURLConnection 和 org.json；WebSocket 由 OkHttp 4.12 提供。首次构建需要下载 OkHttp 及其传递依赖，后续缓存完整时可离线构建。页面不直接执行阻塞网络操作。
 
 ## 3. HTTP 接口契约
 
@@ -97,7 +98,7 @@ Java 源码前缀均为 `app/src/main/java/edu/hitsz/`。
 
 ### 3.1 统一响应包
 
-所有接口（含业务失败）一律返回 **HTTP 200**，成败看响应体的 `code`：
+客户端同时处理 HTTP 成功流与错误流，业务成败以统一 JSON 中的 code 为准；非 JSON 错误响应会显示格式错误。
 
 ```json
 { "code": 0, "message": "success", "data": { } }
@@ -226,9 +227,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 主键用 `AUTOINCREMENT`，删除最大 ID 后不会复用旧 ID，符合契约；
 - `RankActivity`、`RankAdapter`、`RankRepository`、`RankRecord` 一行未改，正好对应课件「同一 DAO 接口换实现、界面不动」；
 - 未实现 `FileRankDao`。它只是从内存到数据库的过渡形态，课程验收最终看 SQLite；
-- 仪器测试的调整：新增 SQLite 版的契约检查（用独立数据库 `rank_contract_test.db`，不碰生产库）、新增「重新打开数据库数据仍在」检查、把 `isPersistent` 断言从 `false` 改为 `true`；生产库在测试开始时清空，保证「空榜」场景可以重复运行。
+- 仪器测试使用独立数据库 rank_contract_test.db 和 rank_ui_test.db，不删除正式 rank.db；契约测试关闭连接再重新打开检查，工厂 isPersistent 断言为 true。
 
 本机验证：API 37 模拟器 90 项检查全部 PASS、0 FAIL（原 79 项加新增 11 项）。
+
+以上90项是同伴原始验证记录。合并前审查新增 Lab5Instrumentation，覆盖真实 HTTP/WS 本地连接、中文 JSON、登录页、云榜筛选、上传失败保留本地成绩、旧连接迟到回调、断线退出与结算恢复；最终结果见 LAB4.md。
 
 ## 10. 联机对战（WebSocket）
 
@@ -283,3 +286,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 邀请没有超时自动取消，需要对方手动拒绝或掉线；
 - 房间只存在内存里，服务端重启会丢失进行中的对局；
 - 对局成绩不自动上排行榜，前端收到 `RESULT` 后需要自己调 `POST /scores`（当前未接）。
+
+### 10.6 合并前生命周期修正
+
+- BattleClient 用连接代次隔离旧连接消息、失败和关闭回调，已排队的过期 UI 回调也失效；关闭握手会应答。
+- 大厅只在前台接收事件，系统返回键断开连接，销毁时按所有者释放 Listener，进入对局时保留连接。
+- GameActivity 收到断线后停止游戏和声音，提供返回菜单按钮，不将未收到服务端结算的断线擅自判为胜负。
+- 服务器结算会停止游戏和音乐；后台收到结算先保存，回前台显示结果，不恢复已结束的游戏。
+- 旧对话框的 dismiss 回调不能清空新对话框引用。
+- 服务器地址不合法时显示错误，不在主线程抛出未捕获异常。

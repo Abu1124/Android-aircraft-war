@@ -112,5 +112,7 @@
     <string name="battle_quit_title">退出对战</string>
     <string name="battle_quit_message">退出将判负，确定吗？</string>
     <string name="battle_confirm_quit">退出</string>
+    <string name="battle_disconnected_title">对战连接中断</string>
+    <string name="battle_disconnected_message">%1$s\n未收到服务器结算，请返回菜单重新连接。</string>
     <string-array name="rank_modes"><item>简单</item><item>普通</item><item>困难</item></string-array>
 </resources>

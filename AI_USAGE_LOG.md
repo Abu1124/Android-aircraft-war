@@ -29,3 +29,9 @@
 用户要求完成此前划分的界面、Adapter和游戏接入，并提供详细接口文档给同伴。AI实现RankActivity、RankAdapter、RankSubmitActivity，完成游戏成绩交接，提供共享DTO、DAO契约、异步Repository及仅进程内有效的MemoryRankDao，编写接口文档和集成检查。
 
 文件与SQLite存储由同伴负责，AI本次没有将其代做或宣称已完成。学生个人代码理解、实际修改与同伴联调经历待本人如实补充。新增代码尚未提交或推送。
+
+## PR #1 合并前审查（2026-12-01）
+
+同伴提交 SQLite 存储、账号/云榜及 WebSocket 对战。用户要求处理 PR，AI 在独立工作树审阅并修复：页面测试误删正式库、SQLite 测试连接释放、旧 WebSocket 回调干扰重连、大厅 Listener 生命周期、断线无限等待、结算后游戏/音乐恢复、旧弹窗 dismiss 回调覆盖新弹窗引用、无效地址崩溃。新增 Lab5Instrumentation，使用设备内 MockWebServer 执行 HTTP/WS 回归，不创建真实后端账号。修正交付文档中的过期状态。
+
+这是 AI 审查和修改记录，不代替两位学生的个人理解或实机演示记录。最终验证结论见 LAB4.md；没有把同伴自报的后端联调当成本机重测结果。

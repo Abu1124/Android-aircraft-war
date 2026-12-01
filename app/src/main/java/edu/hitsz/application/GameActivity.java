@@ -44,6 +44,8 @@ public class GameActivity extends Activity implements BaseGame.Events {
     private String opponentNickname;
     private TextView rivalScoreLabel;
     private int lastSentScore = -1;
+    private int battleMyScore, battleRivalScore;
+    private String battleResult, battleReason, battleConnectionError;
 
     private final BattleClient.Listener battleListener = new BattleClient.Listener() {
         @Override public void onOnlineList(List<OnlineUser> users) { }
@@ -73,7 +75,7 @@ public class GameActivity extends Activity implements BaseGame.Events {
             Toast.makeText(GameActivity.this, message, Toast.LENGTH_SHORT).show();
         }
 
-        @Override public void onClosed(String reason) { }
+        @Override public void onClosed(String reason) { endDisconnectedBattle(reason); }
     };
 
     private static final class GameHandler extends Handler {
@@ -85,7 +87,9 @@ public class GameActivity extends Activity implements BaseGame.Events {
         @Override public void handleMessage(Message message) {
             GameActivity activity = owner.get();
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-            if (message.what == MSG_AUDIO) activity.audio.handleEvent(message.arg1);
+            if (message.what == MSG_AUDIO) {
+                if (!activity.battleFinished) activity.audio.handleEvent(message.arg1);
+            }
             else if (message.what == MSG_SCORE) activity.onScoreUpdate(message.arg1);
             else if (message.what == MSG_GAME_OVER) {
                 activity.finalScore = message.arg1;
@@ -115,8 +119,15 @@ public class GameActivity extends Activity implements BaseGame.Events {
         opponentNickname = state == null ? getIntent().getStringExtra(EXTRA_OPPONENT) : state.getString("opponent");
         battleFinished = state != null && state.getBoolean("battleFinished", false);
         deadSent = state != null && state.getBoolean("deadSent", false);
+        if (state != null) {
+            battleMyScore = state.getInt("battleMyScore");
+            battleRivalScore = state.getInt("battleRivalScore");
+            battleResult = state.getString("battleResult");
+            battleReason = state.getString("battleReason");
+            battleConnectionError = state.getString("battleConnectionError");
+        }
         audio = new GameAudio(getApplicationContext(), enabled);
-        if (resultPending) audio.handleEvent(GameAudio.OVER);
+        if (resultPending || battleFinished) audio.handleEvent(GameAudio.OVER);
         switch (difficulty) {
             case NORMAL: game = new NormalGame(this); break;
             case HARD: game = new HardGame(this); break;
@@ -132,7 +143,7 @@ public class GameActivity extends Activity implements BaseGame.Events {
             rivalScoreLabel = findViewById(R.id.battle_score);
             rivalScoreLabel.setVisibility(android.view.View.VISIBLE);
             rivalScoreLabel.setText(getString(R.string.battle_rival_score, opponentNickname, 0));
-            BattleClient.get().setListener(battleListener);
+            if (!battleFinished) BattleClient.get().setListener(battleListener);
         }
         findViewById(R.id.back_button).setOnClickListener(v -> {
             if (battle && !battleFinished) confirmQuitBattle();
@@ -152,42 +163,68 @@ public class GameActivity extends Activity implements BaseGame.Events {
         handler.obtainMessage(MSG_SCORE, score, 0).sendToTarget();
     }
     private void onScoreUpdate(int score) {
-        if (!battle || score == lastSentScore) return;
+        if (!battle || battleFinished || score == lastSentScore) return;
         lastSentScore = score;
         BattleClient.get().score(battleId, score);
     }
     private void onBattleGameOver() {
+        if (battleFinished) { showBattleOutcomeIfVisible(); return; }
         if (!deadSent) {
             deadSent = true;
-            BattleClient.get().dead(battleId, finalScore);
+            if (!BattleClient.get().dead(battleId, finalScore)) {
+                endDisconnectedBattle("对战连接已中断，无法提交最终分数");
+                return;
+            }
         }
         game.pauseGame();
-        if (resultDialog != null || isFinishing() || isDestroyed()) return;
+        if (!visible || resultDialog != null || isFinishing() || isDestroyed()) return;
         resultDialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.battle_waiting_title)
                 .setMessage(getString(R.string.battle_waiting_message, opponentNickname))
                 .setCancelable(false)
                 .create();
-        resultDialog.setOnDismissListener(dialog -> resultDialog = null);
+        resultDialog.setOnDismissListener(dialog -> { if (resultDialog == dialog) resultDialog = null; });
         resultDialog.show();
     }
     private void showBattleResult(int myScore, int rivalScore, String result, String reason) {
-        if (isFinishing() || isDestroyed()) return;
+        if (battleFinished || isFinishing() || isDestroyed()) return;
+        battleMyScore = myScore;
+        battleRivalScore = rivalScore;
+        battleResult = result;
+        battleReason = reason;
+        finishBattle();
+        showBattleOutcomeIfVisible();
+    }
+    private void endDisconnectedBattle(String reason) {
+        if (!battle || battleFinished || isFinishing() || isDestroyed()) return;
+        battleConnectionError = reason == null ? "连接中断" : reason;
+        finishBattle();
+        showBattleOutcomeIfVisible();
+    }
+    private void finishBattle() {
         battleFinished = true;
+        resultPending = false;
+        BattleClient.get().clearListener(battleListener);
         BattleClient.get().disconnect();
         game.pauseGame();
+        audio.handleEvent(GameAudio.OVER);
         if (resultDialog != null) {
             resultDialog.dismiss();
             resultDialog = null;
         }
-        boolean opponentLeft = "OPPONENT_LEFT".equals(reason);
+    }
+    private void showBattleOutcomeIfVisible() {
+        if (!visible || resultDialog != null || isFinishing() || isDestroyed()) return;
+        boolean opponentLeft = "OPPONENT_LEFT".equals(battleReason);
         int title;
-        if ("WIN".equals(result)) title = opponentLeft ? R.string.battle_win_left : R.string.battle_win;
-        else if ("LOSE".equals(result)) title = R.string.battle_lose;
+        if (battleConnectionError != null) title = R.string.battle_disconnected_title;
+        else if ("WIN".equals(battleResult)) title = opponentLeft ? R.string.battle_win_left : R.string.battle_win;
+        else if ("LOSE".equals(battleResult)) title = R.string.battle_lose;
         else title = R.string.battle_draw;
-        String message = opponentLeft
-                ? getString(R.string.battle_result_left, myScore, rivalScore)
-                : getString(R.string.battle_result, myScore, rivalScore);
+        String message = battleConnectionError != null
+                ? getString(R.string.battle_disconnected_message, battleConnectionError)
+                : opponentLeft ? getString(R.string.battle_result_left, battleMyScore, battleRivalScore)
+                : getString(R.string.battle_result, battleMyScore, battleRivalScore);
         resultDialog = new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
@@ -197,7 +234,7 @@ public class GameActivity extends Activity implements BaseGame.Events {
                     finish();
                 })
                 .create();
-        resultDialog.setOnDismissListener(dialog -> resultDialog = null);
+        resultDialog.setOnDismissListener(dialog -> { if (resultDialog == dialog) resultDialog = null; });
         resultDialog.show();
     }
     private void confirmQuitBattle() {
@@ -237,14 +274,19 @@ public class GameActivity extends Activity implements BaseGame.Events {
                     startActivity(intent);
                 })
                 .setNegativeButton(R.string.back_menu, (dialog, which) -> finish()).create();
-        resultDialog.setOnDismissListener(dialog -> resultDialog = null);
+        resultDialog.setOnDismissListener(dialog -> { if (resultDialog == dialog) resultDialog = null; });
         resultDialog.show();
     }
     @Override protected void onResume() {
         super.onResume();
         visible = true;
         audio.resume();
-        if (resultPending) {
+        if (battle && battleFinished) {
+            game.pauseGame();
+            showBattleOutcomeIfVisible();
+        } else if (battle && !BattleClient.get().isConnected()) {
+            endDisconnectedBattle("对战连接已中断，请重新进入大厅");
+        } else if (resultPending) {
             if (battle) onBattleGameOver();
             else showResultIfVisible();
         } else game.resumeGame();
@@ -261,6 +303,7 @@ public class GameActivity extends Activity implements BaseGame.Events {
         game.setEvents(null);
         handler.removeCallbacksAndMessages(null);
         if (resultDialog != null) { resultDialog.dismiss(); resultDialog = null; }
+        if (battle) BattleClient.get().clearListener(battleListener);
         if (battle && !battleFinished) BattleClient.get().disconnect();
         audio.release();
         super.onDestroy();
@@ -283,6 +326,11 @@ public class GameActivity extends Activity implements BaseGame.Events {
         state.putString("opponent", opponentNickname);
         state.putBoolean("battleFinished", battleFinished);
         state.putBoolean("deadSent", deadSent);
+        state.putInt("battleMyScore", battleMyScore);
+        state.putInt("battleRivalScore", battleRivalScore);
+        state.putString("battleResult", battleResult);
+        state.putString("battleReason", battleReason);
+        state.putString("battleConnectionError", battleConnectionError);
         super.onSaveInstanceState(state);
     }
     public BaseGame getGame() { return game; }

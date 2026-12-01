@@ -1,5 +1,7 @@
 # 实验四接口与协作交接文档
 
+> 状态更新（2026-12-01，PR #1）：本文保留最初交接时的分工和接口契约。当前工厂已切换为 SqliteRankDao，RankDbHelper/SQLite 持久化已接入；FileRankDao 未实现。本文中“当前内存”“同伴待完成”属于原交接状态，最终实现和审查记录以 LAB4.md、docs/LAB5_NETWORK_INTERFACE.md 为准。SqliteRankDao 额外提供 close()（AutoCloseable）供隔离测试释放连接，不改变三个 RankDao 方法。
+
 版本：1.0；日期：2026-12-01。适用工程：AircraftWar2026（Java，minSdk 30）。共同基线：实验三提交 `ad14390`。本文对应本次新增的实际 Java 接口，不是 HTTP API 文档。
 
 ## 0. 同伴先看这里
