@@ -9,7 +9,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
-        testInstrumentationRunner = "edu.hitsz.application.Lab2Instrumentation"
+        testInstrumentationRunner = "edu.hitsz.application.Lab3Instrumentation"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

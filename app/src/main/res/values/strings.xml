@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">飞机大战</string>
+    <string name="menu_title">飞机大战</string>
+    <string name="menu_subtitle">选择难度，开始飞行</string>
+    <string name="easy">简单</string>
+    <string name="normal">普通</string>
+    <string name="hard">困难</string>
+    <string name="audio_toggle">音乐与音效</string>
+    <string name="menu_hint">拖动飞机躲避攻击，自动发射子弹</string>
+    <string name="back">返回</string>
+    <string name="game_over">游戏结束</string>
+    <string name="result_score">本局得分：%1$d</string>
+    <string name="play_again">再来一局</string>
+    <string name="back_menu">返回菜单</string>
+</resources>

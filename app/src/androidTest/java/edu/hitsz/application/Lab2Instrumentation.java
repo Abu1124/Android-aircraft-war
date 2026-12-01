@@ -12,17 +12,20 @@ import java.util.List;
 /** Deterministic real-device checks; mutate scene only after stopping render worker. */
 public class Lab2Instrumentation extends Instrumentation {
  private StringBuilder report=new StringBuilder();
- private void check(boolean ok,String text) { if(!ok) throw new AssertionError(text); report.append("PASS: ").append(text).append("\n"); }
- private Field field(String name) throws Exception { Field f=BaseGame.class.getDeclaredField(name); f.setAccessible(true); return f; }
+ protected void check(boolean ok,String text) { if(!ok) throw new AssertionError(text); report.append("PASS: ").append(text).append("\n"); }
+ protected Field field(String name) throws Exception { Field f=BaseGame.class.getDeclaredField(name); f.setAccessible(true); return f; }
+ protected void runAdditionalChecks() throws Exception { }
  @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
  @Override public void onStart() {
   Bundle result=new Bundle();
   try {
-   Intent intent=new Intent(getTargetContext(),MainActivity.class); intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-   MainActivity activity=(MainActivity)startActivitySync(intent); waitForIdleSync(); SystemClock.sleep(1000);
+   runAdditionalChecks();
+   Intent intent=new Intent(getTargetContext(),GameActivity.class); intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+   GameActivity activity=(GameActivity)startActivitySync(intent); waitForIdleSync(); SystemClock.sleep(1000);
    BaseGame game=activity.getGame();
    check(game.isRenderThreadAlive(),"Surface starts a render worker");
    runOnMainSync(game::pauseGame);
+   runOnMainSync(()->game.setEvents(null));
    check(!game.isRenderThreadAlive(),"pause joins render worker");
    Method reset=BaseGame.class.getDeclaredMethod("resetSession"); reset.setAccessible(true); reset.invoke(game);
    Method update=BaseGame.class.getDeclaredMethod("updateGame"); update.setAccessible(true);

@@ -1,8 +1,8 @@
-# AircraftWar2026 — 实验二
+# AircraftWar2026 — 实验二、实验三
 
-Java；minSdk 30；Activity + SurfaceView + 独立游戏线程。默认进入简单模式。
+Java；minSdk 30；Activity + SurfaceView + 独立游戏线程。启动后选择简单、普通或困难模式。
 
-本项目由两位小组成员共同完成，使用 GitHub 协作管理源代码。当前仓库保存实验二的 Android 迁移基础版本，后续计划新增登录和在线排行榜功能。
+本项目由两位小组成员共同完成，使用 GitHub 协作管理源代码。实验二为 Android 迁移基础版本；本地实验三增加菜单、Intent 场景切换、独立音频管理和 Handler 结束提示。后续计划新增登录和在线排行榜功能。
 
 仓库：https://github.com/Abu1124/Android-aircraft-war
 
@@ -15,8 +15,9 @@ Java；minSdk 30；Activity + SurfaceView + 独立游戏线程。默认进入简
 1. Android Studio → Open，选择克隆后的仓库根目录，不要选择 app 子目录。本机现有工程位于 `C:\Users\18525\AndroidStudioProjects\AircraftWar2026`。
 2. Gradle JDK 选择 Android Studio 自带的 JBR（本机 JDK 25），不要选择系统中其他不兼容的 Java 版本。
 3. SDK Manager 中安装编译所需的 Android API 37 平台和 Build Tools 36.0.0。等待 Gradle 同步，选择 `app` 和 API 30 或以上的模拟器/真机，点击 Run。本机已验证 `Medium Phone API 37.0`。
-4. 手指或鼠标在模拟器内拖动英雄机，自动射击。左上显示分数和生命值。游戏结束后点击游戏区域重新开始。
-5. 返回桌面或退出 Activity 后，Logcat 的 `AircraftWar` 标签应出现 `render thread stopped`。
+4. 在菜单中选择难度，音乐与音效开关会随 Intent 传入游戏；游戏顶部也能即时开关声音。手指或鼠标拖动英雄机，自动射击。左上显示分数和生命值。
+5. 游戏结束后，由主线程弹出本局得分，可选择“再来一局”或“返回菜单”。
+6. 返回桌面后游戏和声音暂停；退出 Activity 后停止绘制并释放音频。Logcat 的 `AircraftWar` 标签可查看线程停止记录。
 
 本机已有 SDK 37.0 和 Build Tools 36.0.0，因此 compileSdk 使用 37，minSdk 仍严格为 30；targetSdk 为 35。编译 API 与最低支持 API 是不同概念。本实验未使用高于 API 30 的游戏接口。
 
@@ -26,20 +27,23 @@ Gradle Wrapper 固定为 9.2.1（带 SHA-256 校验），AGP 固定为 9.0.0。�
 
 ## 目录与迁移盘点
 
-- `application/MainActivity.java`：应用入口，管理前后台生命周期。
+- `application/MainActivity.java`：难度菜单，通过监听器和 Intent 传递难度、声音状态。
+- `application/GameActivity.java`：选择游戏子类，管理生命周期；主线程 Handler 接收音频和结束消息。
 - `application/BaseGame.java`：替代原 Swing Game；Surface 回调、固定40ms逻辑更新、Canvas 绘制、输入队列及碰撞计分。
-- `application/EasyGame.java`：默认简单模式，替代难度选择页面。
+- `application/EasyGame.java`、`NormalGame.java`、`HardGame.java`：三种场景，沿用原桌面难度规则，使用不同背景。
+- `music/MyMediaPlayer.java`、`MySoundPool.java`、`GameAudio.java`：BGM、短音效和统一音频接口，不持有 Activity。
 - `application/ImageManager.java`：surfaceCreated 时 BitmapFactory.decodeResource 加载并缓存；不持有 Activity。
 - `application/GameConfig.java`：512×768 是原游戏的逻辑坐标空间；真实 Surface 尺寸用于等比例缩放和居中，触摸做逆变换。不是写死手机物理像素。
 - `aircraft/basic/bullet/items/observer/shooting`：来自上学期项目，保留实体继承、射击策略、敌机工厂及观察者结构，替换桌面图片与窗口依赖。
 - `res/drawable`：原图片素材，重命名大写字符，统一资源加载。
-- `res/layout/activity_main.xml`：空壳阶段的普通布局，最终由游戏 SurfaceView 替代。
+- `res/layout/activity_main.xml`、`activity_game.xml`：难度菜单与游戏容器，处理系统栏安全边距。
+- `res/raw`：原项目的六个 WAV 音频资源。
 
 直接或基本复用：观察者接口、射击算法、生命值、工厂结构、道具效果和计分规则。
 
 需替换：Swing/AWT、BufferedImage/ImageIO、鼠标控制、Timer 绘制、桌面窗口尺寸引用。原模型依赖图片尺寸，因此不是整包原样复制；已换为 Bitmap 和统一逻辑场景配置。
 
-后续实验：难度选择页面、音效、排行榜/存储、登录与在线排行榜。本实验不接入网络或桌面 DAO。
+后续实验：排行榜/存储、登录与在线排行榜；当前不接入网络或桌面 DAO。
 
 ## 关键实现与修正
 
@@ -64,7 +68,7 @@ $env:JAVA_HOME = 'D:\Android development\jbr'
 
 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。项目 Java 源码不依赖第三方库。
 
-`Lab2Instrumentation` 在真实 Android 运行时检查命中计分、单颗子弹只命中一次、敌机与子弹出界、无子弹时撞机、重开状态、触摸边界和线程暂停恢复。它会临时暂停游戏后布置确定性场景，不修改正式玩法参数。
+`Lab3Instrumentation` 检查三种难度按钮与 Intent、音乐开关、真实音频解码与播放调用、Boss BGM 切换、Handler 结果提示和资源释放，并复用 `Lab2Instrumentation` 的11项玩法回归检查。测试会临时暂停游戏后布置确定性场景，不修改正式玩法参数。实验三逐条要求、结果与知识点说明见 `LAB3.md`。
 
 ## 迁移过程与版本记录
 

@@ -1,6 +1,7 @@
 package edu.hitsz.application;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -13,6 +14,7 @@ import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.bullet.BaseBullet;
 import edu.hitsz.items.*;
 import edu.hitsz.shooting.*;
+import edu.hitsz.music.GameAudio;
 import java.util.List;
 import java.util.LinkedList;
 import java.util.concurrent.ThreadLocalRandom;
@@ -21,6 +23,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Desktop Game rules migrated to Android. Only the render worker mutates game objects. */
 public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runnable {
+    public interface Events {
+        void onAudioEvent(int event);
+        void onGameOver(int score);
+    }
+    private Events events;
+    public void setEvents(Events events) { this.events = events; }
+    public void requestRestart() { restart.set(true); }
+    private void audioEvent(int event) { if (events != null) events.onAudioEvent(event); }
+    protected Bitmap backgroundImage() { return ImageManager.BACKGROUND_IMAGE; }
     private static final String TAG = "AircraftWar";
     private static final long STEP_NS = 40_000_000L;
     private volatile boolean running, surfaceReady, resumed;
@@ -78,6 +89,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         score=0; gameOverFlag=false; elapsedTicks=powerUntil=0;
         mobSpawnCounter=eliteSpawnCounter=elitePlusSpawnCounter=eliteProSpawnCounter=bossSpawnCounter=boss_count=shootCounter=backGroundTop=0;
         touch.set(null); Log.d(TAG,"session reset");
+        audioEvent(GameAudio.NORMAL);
     }
     @Override public void run() {
         Log.d(TAG,"render thread started");
@@ -107,10 +119,15 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         if(powerUntil>0 && elapsedTicks>=powerUntil) { heroAircraft.resetShooting(); powerUntil=0; }
         spawnEnemy(); shootAction(); bulletsMoveAction(); aircraftsMoveAction(); itemsMoveAction();
         crashCheckAction(); postProcessAction(); backGroundTop=(backGroundTop+1)%GameConfig.WORLD_HEIGHT;
-        if(heroAircraft.getHp()<=0) { gameOverFlag=true; Log.d(TAG,"game over, score="+score); }
+        if(heroAircraft.getHp()<=0 && !gameOverFlag) {
+            gameOverFlag=true;
+            audioEvent(GameAudio.OVER);
+            if (events != null) events.onGameOver(score);
+            Log.d(TAG,"game over, score="+score);
+        }
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN && gameOverFlag) { restart.set(true); return true; }
+        if (gameOverFlag) return true;
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN || event.getActionMasked()==MotionEvent.ACTION_MOVE) {
             float scale=Math.min(surfaceWidth/512f,surfaceHeight/768f);
             if(scale<=0) return true;
@@ -129,8 +146,8 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         float scale=Math.min(c.getWidth()/512f,c.getHeight()/768f);
         c.save(); c.translate((c.getWidth()-512*scale)/2,(c.getHeight()-768*scale)/2); c.scale(scale,scale);
         c.clipRect(0,0,512,768);
-        c.drawBitmap(ImageManager.BACKGROUND_IMAGE,null,new Rect(0,backGroundTop-768,512,backGroundTop),paint);
-        c.drawBitmap(ImageManager.BACKGROUND_IMAGE,null,new Rect(0,backGroundTop,512,backGroundTop+768),paint);
+        c.drawBitmap(backgroundImage(),null,new Rect(0,backGroundTop-768,512,backGroundTop),paint);
+        c.drawBitmap(backgroundImage(),null,new Rect(0,backGroundTop,512,backGroundTop+768),paint);
         drawObjects(c,enemyBullets); drawObjects(c,heroBullets); drawObjects(c,enemyAircrafts); drawObjects(c,items);
         if(!heroAircraft.notValid()) drawObject(c,heroAircraft);
         paint.setColor(Color.RED); paint.setTextSize(22); paint.setTextAlign(Paint.Align.LEFT);
@@ -139,7 +156,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
             paint.setColor(0xBB000000); c.drawRect(0,280,512,470,paint);
             paint.setColor(Color.WHITE); paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(32);
             c.drawText("GAME OVER",256,340,paint); paint.setTextSize(24);
-            c.drawText("SCORE: "+score,256,390,paint); c.drawText("Tap to restart",256,435,paint);
+            c.drawText("SCORE: "+score,256,390,paint);
             paint.setTextAlign(Paint.Align.LEFT);
         }
         c.restore();
@@ -188,6 +205,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
 
             if (enemyAircrafts.size() < enemyMaxNumber && boss_count == 0) {
                 boss_count = 1;
+                audioEvent(GameAudio.BOSS);
 
 
                 EnemyAircraftFactory factory = new bossCreater();
@@ -333,6 +351,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
                     // 敌机损失一定生命值
                     heroAircraft.decreaseHp(bullet.getPower());
                     bullet.vanish();
+                    audioEvent(GameAudio.HIT);
 
                 }
         }
@@ -356,11 +375,13 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
                     // 敌机损失一定生命值
                     enemyAircraft.decreaseHp(bullet.getPower());
                     bullet.vanish();
+                    audioEvent(GameAudio.HIT);
 
 
                     if (enemyAircraft.notValid()) {
                         if (enemyAircraft.getClass().getSimpleName().equals("boss")){
                             boss_count=0;
+                            audioEvent(GameAudio.NORMAL);
                         }
                         // TODO 获得分数，產生道具補給
                         score += 10;
@@ -417,21 +438,25 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
                         switch (item.getClass().getSimpleName()) {
                             case "item1":
                                 heroAircraft.increaseHp(100);
+                                audioEvent(GameAudio.SUPPLY);
 
                                 break;
                             case "item2":
+                                audioEvent(GameAudio.SUPPLY);
 
                                 heroAircraft.shootNum = 3;
                                 heroAircraft.setShootingWay(new hero_shooting2());
                                 powerUntil = elapsedTicks + 500;
                                 break;
                             case "item3":
+                                audioEvent(GameAudio.SUPPLY);
 
                                 heroAircraft.shootNum = 20;
                                 heroAircraft.setShootingWay(new hero_shooting3());
                                 powerUntil = elapsedTicks + 500;
                                 break;
                             case "item4":
+                                audioEvent(GameAudio.BOMB);
 
 
                                 item4 bomb = (item4) item;
@@ -448,6 +473,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
                                 bomb.notifyBomb();
                                 break;
                             case "item5":
+                                audioEvent(GameAudio.SUPPLY);
 
 
                                 item5 freeze = (item5) item;
