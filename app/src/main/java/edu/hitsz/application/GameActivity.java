@@ -2,6 +2,7 @@ package edu.hitsz.application;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,8 +13,11 @@ import android.widget.FrameLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
+import java.util.UUID;
 import edu.hitsz.aircraftwar2026.R;
 import edu.hitsz.music.GameAudio;
+import edu.hitsz.rank.RankIntents;
+import edu.hitsz.rank.RankSubmitActivity;
 
 /** Owns page navigation, main-thread messages, and lifecycle-bound audio. */
 public class GameActivity extends Activity implements BaseGame.Events {
@@ -27,6 +31,8 @@ public class GameActivity extends Activity implements BaseGame.Events {
     private int difficulty, finalScore;
     private boolean visible, resultPending;
     private AlertDialog resultDialog;
+    private String resultSubmissionId;
+    private long resultTime;
 
     private static final class GameHandler extends Handler {
         private final WeakReference<GameActivity> owner;
@@ -40,6 +46,8 @@ public class GameActivity extends Activity implements BaseGame.Events {
             if (message.what == MSG_AUDIO) activity.audio.handleEvent(message.arg1);
             else if (message.what == MSG_GAME_OVER) {
                 activity.finalScore = message.arg1;
+                activity.resultSubmissionId = UUID.randomUUID().toString();
+                activity.resultTime = System.currentTimeMillis();
                 activity.resultPending = true;
                 activity.showResultIfVisible();
             }
@@ -56,6 +64,8 @@ public class GameActivity extends Activity implements BaseGame.Events {
                 : state.getBoolean("audio", true);
         resultPending = state != null && state.getBoolean("result", false);
         finalScore = state == null ? 0 : state.getInt("score", 0);
+        resultSubmissionId = state == null ? null : state.getString("rankSubmissionId");
+        resultTime = state == null ? 0 : state.getLong("rankTime", 0);
         audio = new GameAudio(getApplicationContext(), enabled);
         if (resultPending) audio.handleEvent(GameAudio.OVER);
         switch (difficulty) {
@@ -94,7 +104,18 @@ public class GameActivity extends Activity implements BaseGame.Events {
                     game.requestRestart();
                     game.resumeGame();
                 })
+                .setNeutralButton(R.string.save_score, (dialog, which) -> {
+                    if (resultSubmissionId == null) resultSubmissionId = UUID.randomUUID().toString();
+                    if (resultTime <= 0) resultTime = System.currentTimeMillis();
+                    Intent intent = new Intent(this, RankSubmitActivity.class);
+                    intent.putExtra(RankIntents.DIFFICULTY, difficulty);
+                    intent.putExtra(RankIntents.SCORE, finalScore);
+                    intent.putExtra(RankIntents.TIME, resultTime);
+                    intent.putExtra(RankIntents.SUBMISSION_ID, resultSubmissionId);
+                    startActivity(intent);
+                })
                 .setNegativeButton(R.string.back_menu, (dialog, which) -> finish()).create();
+        resultDialog.setOnDismissListener(dialog -> resultDialog = null);
         resultDialog.show();
     }
     @Override protected void onResume() {
@@ -123,6 +144,8 @@ public class GameActivity extends Activity implements BaseGame.Events {
         state.putBoolean("audio", audio.isEnabled());
         state.putBoolean("result", resultPending);
         state.putInt("score", finalScore);
+        state.putString("rankSubmissionId", resultSubmissionId);
+        state.putLong("rankTime", resultTime);
         super.onSaveInstanceState(state);
     }
     public BaseGame getGame() { return game; }

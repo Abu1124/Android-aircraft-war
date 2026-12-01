@@ -45,8 +45,10 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
     private final List<BaseBullet> heroBullets = new LinkedList<>(), enemyBullets = new LinkedList<>();
     private final List<AbstractItem> items = new LinkedList<>();
     private final int enemyMaxNumber = 5;
+    /** 生成 Boss 所需的分数门槛。 */
+    protected static final int BOSS_SCORE_THRESHOLD = 500;
     protected double mobSpawnCycle=30, eliteSpawnCycle=120, elitePlusSpawnCycle=400,
-            eliteProSpawnCycle=1000, bossSpawnCycle=3000, shootCycle=10;
+            eliteProSpawnCycle=1000, bossSpawnCycle=1000, shootCycle=10;
     private int mobSpawnCounter, eliteSpawnCounter, elitePlusSpawnCounter, eliteProSpawnCounter,
             bossSpawnCounter, boss_count, shootCounter, backGroundTop;
     private volatile int score;
@@ -200,10 +202,10 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         if (!enableBoss()) return;   // ⭐ level1直接禁止
 
         bossSpawnCounter++;
-        if (bossSpawnCounter >= bossSpawnCycle && score >= 1000) {
-            bossSpawnCounter = 0;
-
+        if (bossSpawnCounter >= bossSpawnCycle && score >= BOSS_SCORE_THRESHOLD) {
             if (enemyAircrafts.size() < enemyMaxNumber && boss_count == 0) {
+                // 只有真正生成时才清零，否则场上满员会让计数器白跑一整个周期
+                bossSpawnCounter = 0;
                 boss_count = 1;
                 audioEvent(GameAudio.BOSS);
 

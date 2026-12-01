@@ -1,0 +1,231 @@
+# 实验五网络功能交接文档
+
+版本：1.0；日期：2026-12-01；适用工程：AircraftWar2026（Java，minSdk 30）。
+后端实现方：张昊昊；Android 工程交接方：吴振邦。
+本文描述本次新增的**账号登录**与**云端排行榜**两个网络功能，重点说明改了哪些文件、接口怎么约定、你接手时要注意什么。
+
+## 0. 同伴先看这里
+
+本次新增：
+
+- 账号注册 / 登录页面，登录态保存在本地；
+- 云端排行榜页面，按难度查询服务端榜单；
+- 提交成绩时可选「同时上传到云端」，本地保存成功后自动调用后端。
+
+本次**没有**改动的东西：
+
+- `RankActivity`、`RankAdapter`、`RankRepository`、`RankDao` 系列、`RankSubmitActivity` 的保存逻辑；
+- `GameActivity` 的游戏结束弹窗、`BaseGame` 及全部游戏/音频/碰撞代码；
+- 项目依赖：`app/build.gradle.kts` 未新增任何第三方库。
+
+也就是说，实验四的页面和实验二/三的游戏逻辑仍然可以独立运行，断网也不受影响。
+
+需要注意的两点：
+
+1. 工程路径含中文时 Gradle 会直接拒绝构建，`gradle.properties` 已加 `android.overridePathCheck=true`，**不要把这一行删掉**；若你把工程挪到纯英文路径，这一行保留也无害。
+2. 模拟器里的服务器地址填 `http://10.0.2.2:8080/api/v1`，不能填 `127.0.0.1`（那指向模拟器自己）。
+
+## 1. 文件归属
+
+Java 源码前缀均为 `app/src/main/java/edu/hitsz/`。
+
+### 1.1 新增文件（我方，无需你修改）
+
+| 文件 | 职责 |
+|---|---|
+| `net/ServerConfig.java` | 服务器地址的唯一存储点（SharedPreferences，key `server_base_url`），每次请求重新读取 |
+| `net/Session.java` | 登录态：`userId / username / nickname`，提供 `isLoggedIn()` / `clear()` |
+| `net/ApiClient.java` | 全 App 共用的 HTTP 客户端，`get()` / `post()`，负责建连、超时、拆包、切线程 |
+| `net/ApiException.java` | 统一的失败类型：后端业务码，或传输层错误（-1 连不上、-2 返回格式不对） |
+| `net/CloudScore.java` | 云端榜单的一行：名次、昵称、分数、对局时间 |
+| `account/LoginActivity.java` | 服务器地址 + 测试连接 + 登录/注册切换 |
+| `cloud/CloudRankActivity.java` | 云端排行榜页面：难度筛选、加载/空/失败状态、刷新 |
+| `cloud/CloudRankAdapter.java` | 云端榜单的 BaseAdapter，行复用与第一名高亮 |
+| `res/layout/activity_login.xml` | 登录页布局 |
+| `res/layout/activity_cloud_rank.xml` | 云端排行榜布局 |
+| `res/layout/item_cloud_rank.xml` | 云端榜单行布局（无删除按钮） |
+
+### 1.2 修改的既有文件（改动都很小）
+
+| 文件 | 改了什么 |
+|---|---|
+| `AndroidManifest.xml` | 加 `INTERNET` 权限、`android:usesCleartextTraffic="true"`、注册两个新 Activity（均 `exported="false"`） |
+| `application/MainActivity.java` | `onCreate` 加两个按钮的跳转；`onResume` 刷新登录状态文字 |
+| `res/layout/activity_main.xml` | 排行榜下方加「云端排行榜」「登录 / 注册」两个按钮和一个状态 TextView |
+| `rank/RankSubmitActivity.java` | 新增「同时上传到云端」勾选框；本地保存成功后再调 `POST /scores`；页面导航等原有逻辑未改 |
+| `res/layout/activity_rank_submit.xml` | 分数输入框下方加一个 CheckBox 和一行说明文字 |
+| `res/values/strings.xml` | 追加网络相关中文文案 |
+| `gradle.properties` | 加 `android.overridePathCheck=true` |
+
+### 1.3 明确未动的文件
+
+`rank/RankActivity.java`、`rank/RankAdapter.java`、`rank/RankRepository.java`、`rank/RankDao*.java`、`rank/MemoryRankDao.java`、`application/GameActivity.java`、`application/BaseGame.java`、`music/*`、`aircraft/*`、`bullet/*`、`items/*`、`shooting/*`、`observer/*`。
+
+## 2. 网络层设计
+
+### 2.1 线程模型
+
+安卓有两条硬约束：主线程不能联网，工作线程不能碰 UI。`ApiClient` 用一个单线程池加一个主线程 Handler 同时解决：
+
+```text
+主线程   Activity 调用 ApiClient.get/post（立即返回）
+           ↓
+工作线程 HttpURLConnection 发请求 → 读响应 → 解析统一响应包
+           ↓
+主线程   Handler.post 切回 → callback.onSuccess / onError
+```
+
+页面侧只有回调，不需要自己 `new Thread`，也不需要自己写 `runOnUiThread`。
+
+### 2.2 错误表示
+
+所有失败都收敛成 `ApiException`：
+
+| 情况 | code | 页面表现 |
+|---|---|---|
+| 后端返回 `code != 0` | 后端业务码（40001 / 40101 / 40901 …） | 直接显示后端给的 `message` |
+| 连不上、超时 | -1 | 「连接服务器失败，请检查地址、网络与防火墙」 |
+| 返回的不是合法 JSON | -2 | 「服务器返回格式不正确」 |
+
+### 2.3 为什么不用 OkHttp
+
+课程课件把 OkHttp 列为可选方案。这里用 `HttpURLConnection` + `org.json`，两者都是系统自带，不需要在 `app/build.gradle.kts` 加依赖，离线构建也不受影响。要换成 OkHttp，只需改 `ApiClient.execute()` 一个方法，页面代码不用动。
+
+## 3. HTTP 接口契约
+
+后端是独立的 Spring Boot 工程（8080），接口文档由张昊昊维护。前端只用以下 5 个接口，基础地址统一由登录页的输入框提供。
+
+### 3.1 统一响应包
+
+所有接口（含业务失败）一律返回 **HTTP 200**，成败看响应体的 `code`：
+
+```json
+{ "code": 0, "message": "success", "data": { } }
+```
+
+`code = 0` 为成功，其余为失败，`data` 可能为 `null`。
+
+### 3.2 使用的接口
+
+| 方法 | 路径 | 用途 | 前端调用位置 |
+|---|---|---|---|
+| GET | `/health` | 测试连接 | `LoginActivity` 的「测试连接」 |
+| POST | `/auth/register` | 注册 | `LoginActivity` 注册模式 |
+| POST | `/auth/login` | 登录 | `LoginActivity` 登录模式 |
+| POST | `/scores` | 上传一局成绩 | `RankSubmitActivity` 勾选云端后 |
+| GET | `/scores?level=&page=&pageSize=` | 查询榜单 | `CloudRankActivity` |
+
+### 3.3 关键字段
+
+登录 / 注册成功返回：
+
+```json
+{ "userId": 2, "username": "zhh", "nickname": "昊昊" }
+```
+
+上传成绩请求（`gameTime` 格式必须是 `yyyy-MM-ddTHH:mm:ss`）：
+
+```json
+{ "userId": 2, "level": "level1", "score": 860, "gameTime": "2026-12-01T10:35:00" }
+```
+
+上传成功返回当前名次：
+
+```json
+{ "scoreId": 1024, "rank": 7 }
+```
+
+榜单返回（`level` 取 `level1 / level2 / level3`，对应简单 / 普通 / 困难）：
+
+```json
+{ "list": [ { "rank": 1, "userId": 3, "nickname": "振邦", "score": 1860,
+              "gameTime": "2026-11-10T20:12:00" } ],
+  "pagination": { "page": 1, "pageSize": 50, "total": 1 } }
+```
+
+## 4. 三个接入点
+
+### 4.1 主菜单
+
+`MainActivity` 在排行榜下方新增两个入口。「登录 / 注册」进 `LoginActivity`，「云端排行榜」进 `CloudRankActivity`。`onResume` 会把底部状态文字更新为「未登录 · 云端功能需先登录」或「已登录：昵称」。
+
+登录是**可选**的：不登录照样能玩单机、用本地排行榜，只有上传成绩和查看云端榜单才需要账号。云端榜单本身不要求登录也能浏览。
+
+### 4.2 成绩上传
+
+`RankSubmitActivity` 在分数下方加了「同时上传到云端排行榜」勾选框：
+
+- 已登录：默认勾选，旁边提示「将以昵称「某某」上传」；
+- 未登录：勾选框置灰，提示「未登录，仅保存到本地；登录后可上传云端」。
+
+保存流程是本地优先：先走原来的 `RankRepository.insert`，成功后再发 `POST /scores`，然后提示「本地已保存，云端第 N 名」并进入排行榜。**云端失败不会影响本地保存**，只多弹一条失败提示。
+
+### 4.3 清单
+
+两个新 Activity 都以 `exported="false"` 注册，只有 App 内部能启动。
+
+## 5. 服务器地址与演示
+
+地址存放在 SharedPreferences（`aircraftwar_net` / `server_base_url`），登录页顶部可改，**改完下一个请求立即生效**，不用重启 App。
+
+| 场景 | 填写内容 |
+|---|---|
+| 模拟器 + 本机后端 | `http://10.0.2.2:8080/api/v1` |
+| 真机 + 电脑热点 | `http://<电脑局域网IP>:8080/api/v1`，手机与电脑连同一热点 |
+| 真机 + 云服务器 | `http://<公网IP>:8080/api/v1`，安全组放行 8080 |
+
+演示前先点「测试连接」，出现「连接正常，服务器时间 …」再往下走。这一步能排掉地址写错、防火墙拦截、后端没启动三类问题。
+
+## 6. 构建与验证
+
+构建命令（工程路径含中文，靠 `gradle.properties` 里的 `overridePathCheck` 放行）：
+
+```powershell
+$env:JAVA_HOME = '<你的 JDK 17+ 路径>'
+.\gradlew.bat assembleDebug
+```
+
+首次构建需要联网下载依赖（仓库已配阿里云镜像）。离线构建会因缺少 `kotlin-stdlib` 失败，这不是代码问题。
+
+安装与手动验证：
+
+```powershell
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+建议顺序：测试连接 → 注册或登录 → 回主菜单确认状态 → 本地排行榜「添加记录」并勾选云端 → 打开云端排行榜确认数据。
+
+本次已在 API 37 模拟器 + 本地后端完成联调：测试连接、登录、成绩上传、云端榜单均正常。
+
+## 7. 已知限制与未做
+
+1. **本地排行榜已切换到 SQLite**，见第 9 节。`FileRankDao` 没有实现：课程只要求最终使用 SQLite，文件版是过渡形态，这里直接做了最终形态。
+2. **联机对战未实现。** 后端接口文档里已有 WebSocket 协议与 `battle` 表设计，但前后端都没有代码。本次只覆盖「账号 + 云端排行榜」。
+3. **无令牌。** 后端登录只返回 `userId`，前端存在本地；上传成绩时带上它，服务端不校验归属。
+4. **明文 HTTP 与明文密码。** 课程演示环境，仅局域网使用，不要用于任何真实场景。
+5. **无重试、无缓存。** 连不上就提示用户改地址重试，不做自动重试。
+
+## 8. 如果要继续做联机对战
+
+前端可以复用本次的 `ServerConfig`（把 `http://` 换成 `ws://`）和 `Session.getUserId()` 作为连接参数；网络线程模型也可以照 `ApiClient` 的写法。具体协议以后端接口文档第 3 节为准。
+
+## 9. 本地排行榜切换到 SQLite（实验四补齐）
+
+新增两个文件，实现的是原有的 `RankDao` 接口：
+
+| 文件 | 职责 |
+|---|---|
+| `rank/RankDbHelper.java` | `SQLiteOpenHelper`，数据库 `rank.db`、版本 1，建表与索引 |
+| `rank/SqliteRankDao.java` | `insert` / `listByDifficulty` / `deleteById` 的 SQLite 实现，含提交去重与事务 |
+
+`RankDaoFactory.create()` 改为返回 `SqliteRankDao`，`isPersistent()` 返回 `true`，`backendName()` 返回 `SQLite`，页面顶部会自动显示「存储方式：SQLite」。
+
+要点：
+
+- 数据库文件位于 `data/data/edu.hitsz.aircraftwar2026/databases/rank.db`，属于应用私有存储：**进程退出、手机重启都还在，卸载 App 时随应用一起删除**；
+- 主键用 `AUTOINCREMENT`，删除最大 ID 后不会复用旧 ID，符合契约；
+- `RankActivity`、`RankAdapter`、`RankRepository`、`RankRecord` 一行未改，正好对应课件「同一 DAO 接口换实现、界面不动」；
+- 未实现 `FileRankDao`。它只是从内存到数据库的过渡形态，课程验收最终看 SQLite；
+- 仪器测试的调整：新增 SQLite 版的契约检查（用独立数据库 `rank_contract_test.db`，不碰生产库）、新增「重新打开数据库数据仍在」检查、把 `isPersistent` 断言从 `false` 改为 `true`；生产库在测试开始时清空，保证「空榜」场景可以重复运行。
+
+本机验证：API 37 模拟器 90 项检查全部 PASS、0 FAIL（原 79 项加新增 11 项）。

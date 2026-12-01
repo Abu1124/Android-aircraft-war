@@ -14,7 +14,7 @@ import java.lang.reflect.*;
 import java.util.List;
 
 /** Integration checks against real Activities, audio decoders, and the main Looper. */
-public final class Lab3Instrumentation extends Lab2Instrumentation {
+public class Lab3Instrumentation extends Lab2Instrumentation {
     private interface Condition { boolean test(); }
     private void await(Condition condition, String message) throws Exception {
         long end = SystemClock.uptimeMillis() + 6000;

@@ -1,4 +1,4 @@
-# AircraftWar2026 — 实验二、实验三
+# AircraftWar2026 — 实验二、三及实验四界面
 
 Java；minSdk 30；Activity + SurfaceView + 独立游戏线程。启动后选择简单、普通或困难模式。
 
@@ -43,7 +43,11 @@ Gradle Wrapper 固定为 9.2.1（带 SHA-256 校验），AGP 固定为 9.0.0。�
 
 需替换：Swing/AWT、BufferedImage/ImageIO、鼠标控制、Timer 绘制、桌面窗口尺寸引用。原模型依赖图片尺寸，因此不是整包原样复制；已换为 Bitmap 和统一逻辑场景配置。
 
-后续实验：排行榜/存储、登录与在线排行榜；当前不接入网络或桌面 DAO。
+后续实验：登录与云端排行榜已接入（见实验五说明）；本地排行榜已使用 SQLite 持久化。
+
+实验四当前进度：排行榜界面、游戏成绩接入与 SQLite 持久化均已完成；`RankDaoFactory` 默认返回 `SqliteRankDao`，页面显示「存储方式：SQLite」，重启 App 后成绩保留。接口说明见 [docs/LAB4_INTERFACE.md](docs/LAB4_INTERFACE.md)，交付说明见 [LAB4.md](LAB4.md)。`FileRankDao` 未实现，课程验收以 SQLite 为准。
+
+实验五当前进度：已接入账号注册/登录与云端排行榜，成绩提交支持同时上传云端；网络层零第三方依赖，构建前请留意 `gradle.properties` 中的 `android.overridePathCheck`。交接说明见 [docs/LAB5_NETWORK_INTERFACE.md](docs/LAB5_NETWORK_INTERFACE.md)。联机对战尚未实现。
 
 ## 关键实现与修正
 
@@ -69,6 +73,8 @@ $env:JAVA_HOME = 'D:\Android development\jbr'
 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。项目 Java 源码不依赖第三方库。
 
 `Lab3Instrumentation` 检查三种难度按钮与 Intent、音乐开关、真实音频解码与播放调用、Boss BGM 切换、Handler 结果提示和资源释放，并复用 `Lab2Instrumentation` 的11项玩法回归检查。测试会临时暂停游戏后布置确定性场景，不修改正式玩法参数。实验三逐条要求、结果与知识点说明见 `LAB3.md`。
+
+当前默认runner为 `Lab4Instrumentation`，在保留上述回归检查的基础上验证排行榜、录入、删除和共享DAO契约。持久化测试需由同伴接入文件/SQLite实现后补充。
 
 ## 迁移过程与版本记录
 
