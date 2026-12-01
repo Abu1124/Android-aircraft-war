@@ -12,10 +12,14 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.lang.ref.WeakReference;
+import java.util.List;
 import java.util.UUID;
 import edu.hitsz.aircraftwar2026.R;
 import edu.hitsz.music.GameAudio;
+import edu.hitsz.net.BattleClient;
+import edu.hitsz.net.OnlineUser;
 import edu.hitsz.rank.RankIntents;
 import edu.hitsz.rank.RankSubmitActivity;
 
@@ -23,8 +27,10 @@ import edu.hitsz.rank.RankSubmitActivity;
 public class GameActivity extends Activity implements BaseGame.Events {
     public static final String EXTRA_DIFFICULTY = "difficulty";
     public static final String EXTRA_AUDIO_ENABLED = "audio_enabled";
+    public static final String EXTRA_BATTLE_ID = "battle_id";
+    public static final String EXTRA_OPPONENT = "opponent_nickname";
     public static final int EASY = 0, NORMAL = 1, HARD = 2;
-    private static final int MSG_AUDIO = 1, MSG_GAME_OVER = 2;
+    private static final int MSG_AUDIO = 1, MSG_GAME_OVER = 2, MSG_SCORE = 3;
     private final GameHandler handler = new GameHandler(this);
     private BaseGame game;
     private GameAudio audio;
@@ -33,6 +39,42 @@ public class GameActivity extends Activity implements BaseGame.Events {
     private AlertDialog resultDialog;
     private String resultSubmissionId;
     private long resultTime;
+    private boolean battle, battleFinished, deadSent;
+    private long battleId;
+    private String opponentNickname;
+    private TextView rivalScoreLabel;
+    private int lastSentScore = -1;
+
+    private final BattleClient.Listener battleListener = new BattleClient.Listener() {
+        @Override public void onOnlineList(List<OnlineUser> users) { }
+
+        @Override public void onInvited(long id, long fromUserId, String fromNickname) { }
+
+        @Override public void onStart(long id, long opponentUserId, String opponentName) { }
+
+        @Override public void onRivalScore(long id, int score) {
+            if (id == battleId && rivalScoreLabel != null) {
+                rivalScoreLabel.setText(getString(R.string.battle_rival_score, opponentNickname, score));
+            }
+        }
+
+        @Override public void onRivalDead(long id, int score) {
+            if (id != battleId) return;
+            Toast.makeText(GameActivity.this, R.string.battle_rival_dead, Toast.LENGTH_SHORT).show();
+        }
+
+        @Override public void onResult(long id, int myScore, int rivalScore, String result, String reason) {
+            if (id == battleId) showBattleResult(myScore, rivalScore, result, reason);
+        }
+
+        @Override public void onInviteRejected(long id) { }
+
+        @Override public void onError(int code, String message) {
+            Toast.makeText(GameActivity.this, message, Toast.LENGTH_SHORT).show();
+        }
+
+        @Override public void onClosed(String reason) { }
+    };
 
     private static final class GameHandler extends Handler {
         private final WeakReference<GameActivity> owner;
@@ -44,12 +86,14 @@ public class GameActivity extends Activity implements BaseGame.Events {
             GameActivity activity = owner.get();
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
             if (message.what == MSG_AUDIO) activity.audio.handleEvent(message.arg1);
+            else if (message.what == MSG_SCORE) activity.onScoreUpdate(message.arg1);
             else if (message.what == MSG_GAME_OVER) {
                 activity.finalScore = message.arg1;
                 activity.resultSubmissionId = UUID.randomUUID().toString();
                 activity.resultTime = System.currentTimeMillis();
                 activity.resultPending = true;
-                activity.showResultIfVisible();
+                if (activity.battle) activity.onBattleGameOver();
+                else activity.showResultIfVisible();
             }
         }
     }
@@ -66,6 +110,11 @@ public class GameActivity extends Activity implements BaseGame.Events {
         finalScore = state == null ? 0 : state.getInt("score", 0);
         resultSubmissionId = state == null ? null : state.getString("rankSubmissionId");
         resultTime = state == null ? 0 : state.getLong("rankTime", 0);
+        battle = state == null ? getIntent().hasExtra(EXTRA_BATTLE_ID) : state.getBoolean("battle", false);
+        battleId = state == null ? getIntent().getLongExtra(EXTRA_BATTLE_ID, 0L) : state.getLong("battleId", 0L);
+        opponentNickname = state == null ? getIntent().getStringExtra(EXTRA_OPPONENT) : state.getString("opponent");
+        battleFinished = state != null && state.getBoolean("battleFinished", false);
+        deadSent = state != null && state.getBoolean("deadSent", false);
         audio = new GameAudio(getApplicationContext(), enabled);
         if (resultPending) audio.handleEvent(GameAudio.OVER);
         switch (difficulty) {
@@ -79,7 +128,16 @@ public class GameActivity extends Activity implements BaseGame.Events {
         Switch audioSwitch = findViewById(R.id.game_audio);
         audioSwitch.setChecked(enabled);
         audioSwitch.setOnCheckedChangeListener((button, checked) -> audio.setEnabled(checked));
-        findViewById(R.id.back_button).setOnClickListener(v -> finish());
+        if (battle) {
+            rivalScoreLabel = findViewById(R.id.battle_score);
+            rivalScoreLabel.setVisibility(android.view.View.VISIBLE);
+            rivalScoreLabel.setText(getString(R.string.battle_rival_score, opponentNickname, 0));
+            BattleClient.get().setListener(battleListener);
+        }
+        findViewById(R.id.back_button).setOnClickListener(v -> {
+            if (battle && !battleFinished) confirmQuitBattle();
+            else finish();
+        });
     }
     public static int difficultyLabel(int difficulty) {
         return difficulty == HARD ? R.string.hard : difficulty == NORMAL ? R.string.normal : R.string.easy;
@@ -89,6 +147,70 @@ public class GameActivity extends Activity implements BaseGame.Events {
     }
     @Override public void onGameOver(int score) {
         handler.obtainMessage(MSG_GAME_OVER, score, 0).sendToTarget();
+    }
+    @Override public void onScoreChanged(int score) {
+        handler.obtainMessage(MSG_SCORE, score, 0).sendToTarget();
+    }
+    private void onScoreUpdate(int score) {
+        if (!battle || score == lastSentScore) return;
+        lastSentScore = score;
+        BattleClient.get().score(battleId, score);
+    }
+    private void onBattleGameOver() {
+        if (!deadSent) {
+            deadSent = true;
+            BattleClient.get().dead(battleId, finalScore);
+        }
+        game.pauseGame();
+        if (resultDialog != null || isFinishing() || isDestroyed()) return;
+        resultDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.battle_waiting_title)
+                .setMessage(getString(R.string.battle_waiting_message, opponentNickname))
+                .setCancelable(false)
+                .create();
+        resultDialog.setOnDismissListener(dialog -> resultDialog = null);
+        resultDialog.show();
+    }
+    private void showBattleResult(int myScore, int rivalScore, String result, String reason) {
+        if (isFinishing() || isDestroyed()) return;
+        battleFinished = true;
+        BattleClient.get().disconnect();
+        game.pauseGame();
+        if (resultDialog != null) {
+            resultDialog.dismiss();
+            resultDialog = null;
+        }
+        boolean opponentLeft = "OPPONENT_LEFT".equals(reason);
+        int title;
+        if ("WIN".equals(result)) title = opponentLeft ? R.string.battle_win_left : R.string.battle_win;
+        else if ("LOSE".equals(result)) title = R.string.battle_lose;
+        else title = R.string.battle_draw;
+        String message = opponentLeft
+                ? getString(R.string.battle_result_left, myScore, rivalScore)
+                : getString(R.string.battle_result, myScore, rivalScore);
+        resultDialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton(R.string.back_menu, (dialog, which) -> {
+                    resultDialog = null;
+                    finish();
+                })
+                .create();
+        resultDialog.setOnDismissListener(dialog -> resultDialog = null);
+        resultDialog.show();
+    }
+    private void confirmQuitBattle() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.battle_quit_title)
+                .setMessage(R.string.battle_quit_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.battle_confirm_quit, (dialog, which) -> {
+                    battleFinished = true;
+                    BattleClient.get().disconnect();
+                    finish();
+                })
+                .show();
     }
     private void showResultIfVisible() {
         if (!visible || !resultPending || resultDialog != null || isFinishing()) return;
@@ -122,8 +244,10 @@ public class GameActivity extends Activity implements BaseGame.Events {
         super.onResume();
         visible = true;
         audio.resume();
-        if (resultPending) showResultIfVisible();
-        else game.resumeGame();
+        if (resultPending) {
+            if (battle) onBattleGameOver();
+            else showResultIfVisible();
+        } else game.resumeGame();
     }
     @Override protected void onPause() {
         visible = false;
@@ -137,8 +261,16 @@ public class GameActivity extends Activity implements BaseGame.Events {
         game.setEvents(null);
         handler.removeCallbacksAndMessages(null);
         if (resultDialog != null) { resultDialog.dismiss(); resultDialog = null; }
+        if (battle && !battleFinished) BattleClient.get().disconnect();
         audio.release();
         super.onDestroy();
+    }
+    @Override public void onBackPressed() {
+        if (battle && !battleFinished) {
+            confirmQuitBattle();
+            return;
+        }
+        super.onBackPressed();
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("audio", audio.isEnabled());
@@ -146,6 +278,11 @@ public class GameActivity extends Activity implements BaseGame.Events {
         state.putInt("score", finalScore);
         state.putString("rankSubmissionId", resultSubmissionId);
         state.putLong("rankTime", resultTime);
+        state.putBoolean("battle", battle);
+        state.putLong("battleId", battleId);
+        state.putString("opponent", opponentNickname);
+        state.putBoolean("battleFinished", battleFinished);
+        state.putBoolean("deadSent", deadSent);
         super.onSaveInstanceState(state);
     }
     public BaseGame getGame() { return game; }

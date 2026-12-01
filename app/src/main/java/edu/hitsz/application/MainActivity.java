@@ -7,6 +7,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import edu.hitsz.account.LoginActivity;
 import edu.hitsz.aircraftwar2026.R;
+import edu.hitsz.battle.BattleLobbyActivity;
 import edu.hitsz.cloud.CloudRankActivity;
 import edu.hitsz.net.Session;
 import edu.hitsz.rank.RankActivity;
@@ -39,6 +40,11 @@ public class MainActivity extends Activity {
             if (launching) return;
             launching = true;
             startActivity(new Intent(this, LoginActivity.class));
+        });
+        findViewById(R.id.battle_button).setOnClickListener(v -> {
+            if (launching) return;
+            launching = true;
+            startActivity(new Intent(this, BattleLobbyActivity.class));
         });
     }
     private void openGame(int difficulty) {

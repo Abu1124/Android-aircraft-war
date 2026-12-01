@@ -200,7 +200,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 7. 已知限制与未做
 
 1. **本地排行榜已切换到 SQLite**，见第 9 节。`FileRankDao` 没有实现：课程只要求最终使用 SQLite，文件版是过渡形态，这里直接做了最终形态。
-2. **联机对战未实现。** 后端接口文档里已有 WebSocket 协议与 `battle` 表设计，但前后端都没有代码。本次只覆盖「账号 + 云端排行榜」。
+2. **联机对战已实现**，见第 10 节。
 3. **无令牌。** 后端登录只返回 `userId`，前端存在本地；上传成绩时带上它，服务端不校验归属。
 4. **明文 HTTP 与明文密码。** 课程演示环境，仅局域网使用，不要用于任何真实场景。
 5. **无重试、无缓存。** 连不上就提示用户改地址重试，不做自动重试。
@@ -229,3 +229,57 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 仪器测试的调整：新增 SQLite 版的契约检查（用独立数据库 `rank_contract_test.db`，不碰生产库）、新增「重新打开数据库数据仍在」检查、把 `isPersistent` 断言从 `false` 改为 `true`；生产库在测试开始时清空，保证「空榜」场景可以重复运行。
 
 本机验证：API 37 模拟器 90 项检查全部 PASS、0 FAIL（原 79 项加新增 11 项）。
+
+## 10. 联机对战（WebSocket）
+
+### 10.1 服务端（独立 Spring Boot 工程）
+
+| 文件 | 职责 |
+|---|---|
+| `ws/WebSocketConfig.java` | `@EnableWebSocket`，把处理器注册到 `/ws` |
+| `ws/BattleWebSocketHandler.java` | 连接生命周期：解析 `userId`、转发消息、断线回调 |
+| `ws/BattleService.java` | 内存态：连接表、房间表、消息路由、结算落库 |
+| `ws/BattleRoom.java` | 一次对局：双方 id、分数、阵亡标记 |
+| `entity/Battle.java`、`mapper/BattleMapper.java` | 对局结束后写 `battle` 表 |
+
+依赖新增 `spring-boot-starter-websocket`。要点：
+
+- 连接地址 `ws://{host}:8080/ws?userId={id}`；`userId` 必须在 `user` 表里存在，否则直接关闭连接；
+- 同一账号重复连接时挤掉旧连接；每条连接有独立 `connectionId`，**旧连接迟到的关闭回调不会踢掉新连接**（没有这个保护，重连后会被旧连接的 close 事件误伤）；
+- `WebSocketSession.sendMessage()` 非线程安全，所有 session 用 `ConcurrentWebSocketSessionDecorator` 包装后再保存；
+- 分数只更新内存，双方都阵亡（或一方掉线）时才比较分数并写一行 `battle`；
+- 掉线判负：连接关闭回调里直接把另一方判为胜者，不等剩余一方死亡。
+
+### 10.2 Android 端
+
+| 文件 | 职责 |
+|---|---|
+| `net/BattleClient.java` | OkHttp WebSocket 客户端，进程内单例；回调统一切主线程 |
+| `net/OnlineUser.java` | 大厅里的在线玩家 |
+| `battle/BattleLobbyActivity.java` | 大厅：连接、在线列表、发起邀请、接收邀请 |
+| `res/layout/activity_battle_lobby.xml` | 大厅布局 |
+
+改动：
+
+- `app/build.gradle.kts` 新增 **okhttp 4.12**——这是本项目唯一新增的第三方库。安卓没有内置 WebSocket 客户端，HTTP 部分仍然走零依赖的 `HttpURLConnection`；
+- `BaseGame.Events` 新增 `onScoreChanged(int)`，分数一变就回调；
+- `GameActivity` 增加对战模式：实时把比分发给服务端、顶部显示「对手 昵称：分数」、阵亡后等待结算、结算弹窗、退出判负确认；
+- 主菜单新增「联机对战」入口；清单注册大厅 Activity；
+- 结算消息 `RESULT` 带 `reason` 字段（`NORMAL` / `OPPONENT_LEFT`）。对方掉线判胜时，弹窗标题显示「对方掉线」、正文写明「对方已掉线，判你获胜」，避免出现「0 : 400 却判我赢」这种看不懂的结算。
+
+### 10.3 连接地址怎么来
+
+复用登录页的服务器地址，只把 scheme 换成 `ws` 并去掉 `/api/v1`：
+`http://10.0.2.2:8080/api/v1` → `ws://10.0.2.2:8080/ws?userId=4`。
+
+### 10.4 验证
+
+- 服务端：Java 双客户端探针跑完整流程（在线列表 → 邀请 → 接受 → 实时比分 → 阵亡 → 结算 → 错误码 → 掉线判负），14 项全部 PASS；
+- 客户端：API 37 模拟器上的 App 与探针联调通过——大厅正确显示对方、邀请与开局、比分实时刷新、对方掉线后弹出「胜利」。
+
+### 10.5 已知限制
+
+- 不做并发与幂等：同一时间只能有一局；
+- 邀请没有超时自动取消，需要对方手动拒绝或掉线；
+- 房间只存在内存里，服务端重启会丢失进行中的对局；
+- 对局成绩不自动上排行榜，前端收到 `RESULT` 后需要自己调 `POST /scores`（当前未接）。

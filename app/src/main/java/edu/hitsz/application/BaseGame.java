@@ -26,11 +26,14 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
     public interface Events {
         void onAudioEvent(int event);
         void onGameOver(int score);
+        /** 分数变化时回调，联机对战用它同步实时比分。 */
+        void onScoreChanged(int score);
     }
     private Events events;
     public void setEvents(Events events) { this.events = events; }
     public void requestRestart() { restart.set(true); }
     private void audioEvent(int event) { if (events != null) events.onAudioEvent(event); }
+    private void scoreEvent() { if (events != null) events.onScoreChanged(score); }
     protected Bitmap backgroundImage() { return ImageManager.BACKGROUND_IMAGE; }
     private static final String TAG = "AircraftWar";
     private static final long STEP_NS = 40_000_000L;
@@ -91,6 +94,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
         score=0; gameOverFlag=false; elapsedTicks=powerUntil=0;
         mobSpawnCounter=eliteSpawnCounter=elitePlusSpawnCounter=eliteProSpawnCounter=bossSpawnCounter=boss_count=shootCounter=backGroundTop=0;
         touch.set(null); Log.d(TAG,"session reset");
+        scoreEvent();
         audioEvent(GameAudio.NORMAL);
     }
     @Override public void run() {
@@ -387,6 +391,7 @@ public abstract class BaseGame extends SurfaceView implements SurfaceHolder.Call
                         }
                         // TODO 获得分数，產生道具補給
                         score += 10;
+                        scoreEvent();
 
                         // 道具在屏幕上方随机生成
 

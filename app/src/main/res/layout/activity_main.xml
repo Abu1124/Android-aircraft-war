@@ -28,6 +28,9 @@
             <Button android:id="@+id/cloud_rank_button" android:layout_width="match_parent"
                 android:layout_height="56dp" android:layout_marginTop="12dp"
                 android:text="@string/cloud_rank" android:textColor="#FFFFFF" android:backgroundTint="#24774C" />
+            <Button android:id="@+id/battle_button" android:layout_width="match_parent"
+                android:layout_height="56dp" android:layout_marginTop="12dp"
+                android:text="@string/battle" android:textColor="#FFFFFF" android:backgroundTint="#B64832" />
             <Button android:id="@+id/account_button" android:layout_width="match_parent"
                 android:layout_height="56dp" android:layout_marginTop="12dp"
                 android:text="@string/account" android:textColor="#FFFFFF" android:backgroundTint="#526174" />

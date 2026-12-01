@@ -3,6 +3,7 @@
     <application android:label="AircraftWar2026" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
         <activity android:name="edu.hitsz.account.LoginActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity android:name="edu.hitsz.cloud.CloudRankActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name="edu.hitsz.battle.BattleLobbyActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity android:name="edu.hitsz.rank.RankActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity android:name="edu.hitsz.rank.RankSubmitActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity android:name="edu.hitsz.application.GameActivity" android:screenOrientation="portrait" android:exported="false" />
